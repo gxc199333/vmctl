@@ -1,0 +1,5 @@
+include README.md README_EN.md LICENSE pyproject.toml install.sh demo.py
+include profile.json.example
+recursive-include vmctl/web *
+recursive-include tests *
+global-exclude *.py[cod]

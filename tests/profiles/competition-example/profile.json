@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "console": {
+    "bind": "0.0.0.0",
+    "port": 18080,
+    "history": 100,
+    "title": "运维控制台"
+  },
+  "providers": {
+    "kvm": {
+      "type": "kvm",
+      "uri": "qemu:///system",
+      "snapshot_prefix": "base",
+      "lock_file": "/tmp/vmctl.lock"
+    },
+    "shell": {
+      "type": "shell",
+      "host": "{{ip}}",
+      "auth": "key",
+      "user": "root",
+      "port": 22,
+      "key_path": "~/.ssh/id_ed25519",
+      "local_root": ".",
+      "remote_root": "/opt/demo",
+      "script": "scripts/deploy.sh"
+    }
+  },
+  "groups": {
+    "io": ["io"],
+    "l1": ["l1-1", "l1-2"],
+    "l2": ["l2-1", "l2-2", "l2-win"],
+    "l3": ["l3-1", "l3-2", "l3-win"],
+    "l4": ["l4-1", "l4-2", "l4-win"],
+    "nodes": ["node-a"]
+  },
+  "resources": {
+    "io":     {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["io"], "address": "192.0.2.10:8888", "ip": "192.0.2.10", "port": 8888, "domain": "demo-bmv2",       "os": "linux",   "protected": true},
+    "l1-1":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l1"], "address": "192.0.2.11:8080", "ip": "192.0.2.11", "port": 8080, "domain": "demo-L1-1",       "os": "linux"},
+    "l1-2":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l1"], "address": "192.0.2.12:8080", "ip": "192.0.2.12", "port": 8080, "domain": "demo-L1-2",       "os": "linux"},
+    "l2-1":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l2"], "address": "192.0.2.21:8080", "ip": "192.0.2.21", "port": 8080, "domain": "demo-L2-1",       "os": "linux"},
+    "l2-2":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l2"], "address": "192.0.2.22:8080", "ip": "192.0.2.22", "port": 8080, "domain": "demo-L2-2",       "os": "linux"},
+    "l2-win": {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l2"], "address": "192.0.2.23:3306", "ip": "192.0.2.23", "port": 3306, "domain": "demo-windows-L2", "os": "windows"},
+    "l3-1":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l3"], "address": "192.0.2.31:8080", "ip": "192.0.2.31", "port": 8080, "domain": "demo-L3-1",       "os": "linux"},
+    "l3-2":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l3"], "address": "192.0.2.32:8080", "ip": "192.0.2.32", "port": 8080, "domain": "demo-L3-2",       "os": "linux"},
+    "l3-win": {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l3"], "address": "192.0.2.33:3306", "ip": "192.0.2.33", "port": 3306, "domain": "demo-windows-L3", "os": "windows"},
+    "l4-1":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l4"], "address": "192.0.2.41:8080", "ip": "192.0.2.41", "port": 8080, "domain": "demo-L4-1",       "os": "linux"},
+    "l4-2":   {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l4"], "address": "192.0.2.42:8080", "ip": "192.0.2.42", "port": 8080, "domain": "demo-L4-2",       "os": "linux"},
+    "l4-win": {"kind": "vm", "provider": ["kvm", "shell"], "groups": ["l4"], "address": "192.0.2.43:3306", "ip": "192.0.2.43", "port": 3306, "domain": "demo-windows-L4", "os": "windows"},
+    "node-a": {"kind": "node", "provider": "shell", "groups": ["nodes"], "address": "192.0.2.50:22", "ip": "192.0.2.50", "os": "linux"}
+  },
+  "actions": {
+    "node-check":  {"label": "节点自检",       "readonly": true,  "kinds": ["vm"], "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["check"]}},
+    "node-status": {"label": "运行状态",       "readonly": true,  "kinds": ["vm"], "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["status"]}},
+    "judge":       {"label": "切换裁决器后端", "readonly": false, "kinds": ["vm"],
+      "params": [
+        {"type": "select", "source": "static", "name": "level", "label": "裁决级别", "options": ["l1", "l2", "l3"], "default": "l3", "required": true}
+      ],
+      "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["judge", "install", "--level", "{{params.level}}"]}},
+    "app-reset":   {"label": "重置执行体",     "readonly": false, "kinds": ["vm"],
+      "params": [
+        {"type": "text", "source": "static", "name": "tag", "label": "镜像标签（如 latest）", "default": "latest"}
+      ],
+      "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["app", "reset"]}},
+    "agent":       {"label": "重装 ops-agent", "readonly": false, "kinds": ["vm"], "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["agent", "install"]}},
+    "poc":         {"label": "编译 PoC",       "readonly": false, "kinds": ["vm"], "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["poc", "build"]}},
+    "flag":        {"label": "重装 flag",      "readonly": false, "kinds": ["vm"], "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["flag", "rebuild"]}},
+    "io-install":  {"label": "安装 IO 代理",   "readonly": false, "kinds": ["vm"], "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["io", "install"]}},
+    "alert":       {"label": "重装告警模块",   "readonly": false, "kinds": ["vm"], "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["alert", "rebuild"]}},
+    "node-deploy": {"label": "节点下发配置",   "readonly": false, "kinds": ["node"],
+      "params": [
+        {"type": "text", "source": "static", "name": "version", "label": "配置版本（如 2026.1）", "default": "2026.1", "required": true}
+      ],
+      "run": {"providers": ["shell"], "remote_dir": "/opt/demo", "script": "scripts/deploy.sh", "args": ["node", "deploy", "--version", "{{params.version}}"]}}
+  },
+  "workflows": {
+    "round-reset": {
+      "label": "轮次一键复位",
+      "steps": [
+        {"action": "vm.revert", "target_type": "group", "target": "l1", "params": [
+          {"type": "select", "source": "group", "name": "revert_group", "label": "回滚目标组", "options": ["l1", "l2", "l3", "l4"], "default": "l1"}
+        ]},
+        {"action": "app-reset",  "target_type": "group", "target": "l1", "params": [
+          {"type": "select", "source": "group", "name": "reset_group", "label": "目标组", "options": ["l1", "l2", "l3", "l4"], "default": "l1"}
+        ]},
+        {"action": "agent",      "target_type": "group", "target": "l1", "optional": true},
+        {"action": "io-install", "target_type": "group", "target": "io", "optional": true}
+      ]
+    },
+    "round-reset2": {
+      "label": "轮次一键复位（含节点单资源步）",
+      "steps": [
+        {"action": "app-reset",  "target_type": "group", "target": "l1", "params": [{"type": "select", "source": "resource", "label": "目标"}]},
+        {"action": "app-reset",  "target_type": "group", "target": "l2", "only_kinds": ["vm"], "params": [{"type": "select", "source": "resource", "label": "目标"}]},
+        {"action": "app-reset",  "target_type": "group", "target": "l3", "params": [
+          {"type": "select", "source": "resource", "label": "目标"},
+          {"type": "select", "source": "static", "name": "tag", "label": "镜像标签", "options": ["stable", "canary"], "default": "stable"}
+        ]},
+        {"action": "app-reset",  "target_type": "group", "target": "l4", "params": [{"type": "select", "source": "resource", "label": "目标"}]},
+        {"action": "node-deploy", "target_type": "resource", "target": "node-a", "params": [
+          {"type": "text", "source": "static", "name": "version", "label": "配置版本（如 2026.1）", "default": "2026.1", "required": true}
+        ]},
+        {"action": "agent",      "target_type": "group", "target": "l1", "optional": true},
+        {"action": "io-install", "target_type": "group", "target": "io", "optional": true}
+      ]
+    }
+  },
+  "log_sources": {
+    "defaults": {"tail_lines": 200, "interval": 4, "keep_lines": 300},
+    "sources": {
+      "ioproxy": {"type": "file",   "target": "/usr/local/openresty/nginx/logs/error.log", "label": "IO入口日志 (nginx-io error.log)"},
+      "judge":   {"type": "file",   "target": "/usr/local/openresty/nginx/logs/error.log", "label": "裁决器日志 (openresty error.log)"},
+      "notify":  {"type": "docker", "target": "notify", "label": "上报日志 (docker logs notify)"},
+      "web":      {"type": "docker", "target": "sqli-lab-web", "label": "web 容器日志",
+                   "processors": [{"type": "drop_lines_containing", "text": "[AUDIT]"}]},
+      "db":       {"type": "docker", "target": "db", "label": "db 日志（含 web 审计，按审计标签解码）",
+                   "processors": [
+                     {"type": "decode_tagged_payload",
+                      "tags": ["[SQL]", "[ROW]", "[UDF]", "[ERR]"],
+                      "decode_json": true}
+                   ]},
+      "opsagent": {"type": "file",   "target": "/var/log/ops-agent.log", "label": "ops-agent 日志"},
+      "outfiles": {"type": "outfiles", "target": "/out", "label": "SSH 公钥监控 (authorized_keys)"}
+    },
+    "views": {
+      "io": {"label": "IO 与上报", "targets": [
+        {"resources": ["io"], "sources": ["ioproxy", "judge", "notify"]}
+      ]},
+      "l1": {"label": "L1（IO + Linux 执行体）", "targets": [
+        {"resources": ["io"], "sources": ["ioproxy", "judge", "notify"]},
+        {"groups": ["l1"], "sources": ["web", "db", "opsagent", "outfiles"]}
+      ]},
+      "l2": {"label": "L2（IO + Linux 执行体）", "targets": [
+        {"resources": ["io"], "sources": ["ioproxy", "judge", "notify"]},
+        {"groups": ["l2"], "exclude_resources": ["l2-win"],
+         "sources": ["web", "db", "opsagent", "outfiles"]}
+      ]},
+      "l3": {"label": "L3（IO + Linux 执行体）", "targets": [
+        {"resources": ["io"], "sources": ["ioproxy", "judge", "notify"]},
+        {"groups": ["l3"], "exclude_resources": ["l3-win"],
+         "sources": ["web", "db", "opsagent", "outfiles"]}
+      ]},
+      "l4": {"label": "L4（IO + Linux 执行体）", "targets": [
+        {"resources": ["io"], "sources": ["ioproxy", "judge", "notify"]},
+        {"groups": ["l4"], "exclude_resources": ["l4-win"],
+         "sources": ["web", "db", "opsagent", "outfiles"]}
+      ]}
+    }
+  }
+}

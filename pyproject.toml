@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vmctl-console"
+version = "0.1.0"
+description = "Profile-driven control plane for libvirt VMs, Docker containers and SSH hosts (zero runtime dependencies)"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "vmctl contributors" }]
+keywords = ["libvirt", "kvm", "docker", "ssh", "ops", "console", "snapshot"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: System :: Systems Administration",
+]
+# 刻意不声明任何运行期第三方依赖：核心仅用标准库；libvirt 绑定由部署环境按需提供。
+dependencies = []
+
+[project.scripts]
+vmctl-console = "vmctl.server:main"
+
+[tool.setuptools.packages.find]
+include = ["vmctl*"]
+
+[tool.setuptools.package-data]
+vmctl = ["web/index.html", "web/assets/*"]

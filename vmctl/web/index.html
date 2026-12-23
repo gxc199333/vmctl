@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vmctl 控制台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%233b82f6'/%3E%3Cstop offset='1' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ctext x='32' y='43' font-family='Arial,sans-serif' font-size='28' font-weight='800' fill='%23fff' text-anchor='middle'%3EVM%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/assets/app.css?v=20261221-06" />
+  <script>
+    // 首帧前应用主题，避免亮色用户 F5 时先闪一下暗色；与 app.js 的 prefs 键保持一致
+    (function () {
+      try {
+        var p = JSON.parse(localStorage.getItem("vmctl_console_prefs") || "{}");
+        document.documentElement.setAttribute("data-theme", p.theme === "light" ? "light" : "dark");
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "dark");
+      }
+    })();
+  </script>
+</head>
+<body>
+  <!-- 登录页（服务端未配置 token、且本机回环访问时不会出现） -->
+  <div id="login" class="login-wrap hidden">
+    <form id="loginForm" class="login-card" autocomplete="off">
+      <div class="brand">
+        <span class="brand-logo">VM</span>
+        <div>
+          <h1 id="loginTitle">vmctl 控制台</h1>
+          <p>集中式资源运维 · 动作白名单 · 操作可审计</p>
+        </div>
+      </div>
+      <label class="field">
+        <span>访问令牌</span>
+        <input type="password" id="loginToken" autofocus />
+      </label>
+      <div id="loginError" class="login-error hidden"></div>
+      <button type="submit" class="btn btn-primary btn-block">登 录</button>
+      <p class="login-hint">令牌由服务端环境变量 VMCTL_CONSOLE_TOKEN 配置；未配置时仅允许本机回环访问</p>
+    </form>
+  </div>
+
+  <!-- 主界面 -->
+  <div id="app" class="app hidden">
+    <aside class="sidebar">
+      <div class="side-brand">
+        <span class="brand-logo sm" id="sideLogo">VM</span>
+        <div class="brand-text">
+          <strong id="sideTitle">vmctl 控制台</strong>
+          <small id="hostBadge" class="host-badge hidden" title="本机默认路由 IP"></small>
+        </div>
+        <button type="button" class="side-toggle" id="sideToggle" title="折叠菜单栏">«</button>
+      </div>
+      <nav class="nav" id="nav">
+        <a class="nav-item active" data-view="overview" title="环境总览"><i>◉</i><span class="nav-label">环境总览</span></a>
+        <a class="nav-item" data-view="actions" title="资源操作"><i>▤</i><span class="nav-label">资源操作</span></a>
+        <a class="nav-item" data-view="workflows" title="工作流"><i>⟳</i><span class="nav-label">工作流</span></a>
+        <a class="nav-item" data-view="tasks" title="操作记录"><i>≣</i><span class="nav-label">操作记录</span></a>
+        <a class="nav-item" data-view="logs" title="日志监控"><i>▥</i><span class="nav-label">日志监控</span></a>
+      </nav>
+      <div class="side-foot">
+        <div class="conn" id="connState"><span class="dot"></span><em>连接中…</em></div>
+        <button class="btn btn-ghost btn-block" id="logoutBtn"><span class="nav-label">退出登录</span></button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h2 id="viewTitle">环境总览</h2>
+          <p id="viewSub" class="muted">资源清单与分组状态</p>
+        </div>
+        <div class="top-actions">
+          <div class="activity-wrap">
+            <span id="activityPill" class="pill pill-clickable hidden" title="点击查看任务队列"></span>
+            <div id="queuePop" class="queue-pop hidden">
+              <div class="queue-pop-head"><b>任务队列</b><span class="muted small" id="queuePopCount"></span></div>
+              <div id="queuePopBody" class="queue-pop-body"></div>
+            </div>
+          </div>
+          <button class="btn btn-icon" id="themeBtn" title="切换亮色/暗色模式" aria-label="切换主题">🌙</button>
+          <button class="btn btn-icon" id="refreshBtn" title="刷新" aria-label="刷新">↻</button>
+        </div>
+      </header>
+
+      <!-- 总览 -->
+      <section class="view" id="view-overview">
+        <div class="stat-grid" id="statGrid"></div>
+        <div class="card">
+          <div class="card-head">
+            <h3>资源清单</h3>
+            <div class="legend">
+              <span><i class="lg running"></i>运行</span>
+              <span><i class="lg shutoff"></i>关机/未知</span>
+              <span><i class="lg bad"></i>异常</span>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr><th>资源</th><th>类型</th><th>分组</th><th>Provider</th><th>状态</th><th>业务地址</th><th>保护</th></tr>
+              </thead>
+              <tbody id="resourceRows"></tbody>
+            </table>
+          </div>
+          <p id="statusMeta" class="muted small"></p>
+        </div>
+      </section>
+
+      <!-- 资源操作：目标（分组/单资源）+ profile 声明的动作 -->
+      <section class="view hidden" id="view-actions">
+        <div class="card action-card">
+          <div class="card-head"><h3>执行操作</h3></div>
+          <div class="pad action-pad">
+            <div class="action-fields">
+              <label class="field">
+                <span>目标（分组或单个资源）</span>
+                <select id="actionTarget"></select>
+              </label>
+              <label class="field">
+                <span>操作（仅列出白名单内声明项）</span>
+                <select id="actionSelect"></select>
+              </label>
+              <div id="actionParams" class="action-params"></div>
+            </div>
+            <div class="btn-row action-submit">
+              <button class="btn btn-primary" id="actionRun">执行</button>
+              <span class="muted small" id="actionHint"></span>
+            </div>
+            <p class="muted small action-note">动作的远程命令、参数模板与占位符全部由 profile 声明，前端不能提交白名单之外的命令；
+              只读动作不占串行写槽，写动作进入单写者队列。</p>
+          </div>
+        </div>
+
+        <div class="card form-card hidden" id="demoCard">
+          <div class="card-head"><h3>离线演示工具</h3></div>
+          <div class="pad">
+            <div class="btn-row">
+              <button class="btn" id="demoStatus">只读巡检 demo:status</button>
+              <button class="btn btn-warn" id="demoReset">模拟重置 demo:reset</button>
+            </div>
+            <p class="muted small">演示引擎按当前 profile 的分组与资源回放统一事件，不执行任何真实子进程；
+              事件形态与真实驱动完全一致，可用于离线验证控制台链路。</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>任务输出</h3>
+            <div class="head-tools">
+              <select id="actionTaskSelect" class="console-task-sel" title="切换本页最近任务"></select>
+              <label class="chk"><input type="checkbox" id="actionAutoScroll" checked /> 自动滚动</label>
+            </div>
+          </div>
+          <div class="console" id="actionConsole"><div class="console-empty">选择目标与动作并执行，事件将实时显示在这里。</div></div>
+        </div>
+      </section>
+
+      <!-- 工作流：profile 声明的多步编排 -->
+      <section class="view hidden" id="view-workflows">
+        <div id="workflowList" class="log-nodes"></div>
+        <div class="card">
+          <div class="card-head"><h3>任务输出</h3>
+            <div class="head-tools">
+              <select id="wfTaskSelect" class="console-task-sel" title="切换本页最近任务"></select>
+              <label class="chk"><input type="checkbox" id="wfAutoScroll" checked /> 自动滚动</label>
+            </div>
+          </div>
+          <div class="console" id="wfConsole"><div class="console-empty">触发工作流后，这里实时显示各步骤事件。</div></div>
+        </div>
+      </section>
+
+      <!-- 操作记录 -->
+      <section class="view hidden" id="view-tasks">
+        <div class="card">
+          <div class="card-head"><h3>操作记录</h3>
+            <button class="btn btn-sm" id="reloadTasks">刷新</button>
+          </div>
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>操作</th><th>目标</th><th>命令</th><th>类型</th><th>状态</th><th>退出码</th><th>创建时间</th><th></th></tr></thead>
+              <tbody id="taskRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 日志监控：分组串行轮询，SSE 仅推送变化；历史检索走 /api/logs/full -->
+      <section class="view hidden" id="view-logs">
+        <div class="card">
+          <div class="card-head log-topbar">
+            <h3>分布式日志监控</h3>
+            <div class="log-actions">
+              <div class="seg" id="logScopeSeg" role="group" aria-label="日志视图"></div>
+              <span class="muted small" id="logIntervalTxt"></span>
+              <button class="btn btn-sm" id="logStart" type="button">▶ 开始监控</button>
+              <button class="btn btn-danger btn-sm hidden" id="logStop" type="button">■ 停止监控</button>
+              <label class="chk"><input type="checkbox" id="logAutoScroll" checked> 自动滚动</label>
+              <label class="chk"><input type="checkbox" id="logVoice" checked> 语音告警</label>
+              <button class="btn btn-ghost btn-sm cfg-toggle" id="logCfgToggle" type="button"
+                      aria-expanded="false"><span class="caret">▸</span> 采集参数调整</button>
+            </div>
+          </div>
+          <div class="pad">
+            <div class="log-toolbar">
+              <input type="text" id="logFilter" aria-label="实时日志过滤关键字"
+                     placeholder="过滤关键字（回车应用，留空显示全部）">
+              <span class="muted small" id="logStatusTxt">未开始监控</span>
+            </div>
+            <div class="log-settings hidden" id="logSettings">
+              <label class="num-field">刷新间隔(秒)
+                <input type="number" id="logInterval" min="1" max="60" step="1"></label>
+              <label class="num-field">采集尾部行数
+                <input type="number" id="logTail" min="20" max="2000" step="10"></label>
+              <label class="num-field">内存上限(行)
+                <input type="number" id="logKeep" min="50" max="5000" step="10"></label>
+              <button class="btn btn-primary btn-sm" id="logApply" type="button">应用参数</button>
+              <span class="muted small" id="logActive"></span>
+            </div>
+            <p class="muted small log-note" id="logFilterHint">
+              命中行高亮，其余行变暗；过滤只影响显示，不会删除日志。只读采集，组内资源串行轮询。
+              <span id="logPersist"></span>
+            </p>
+          </div>
+        </div>
+        <div id="logLive" class="log-nodes">
+          <div class="log-empty">选择分组并点击「开始监控」。</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 操作详情抽屉 -->
+  <div id="drawerMask" class="drawer-mask hidden"></div>
+  <aside id="drawer" class="drawer hidden">
+    <div class="drawer-head">
+      <h3 id="drawerTitle">操作详情</h3>
+      <button class="btn btn-sm" id="drawerClose">✕</button>
+    </div>
+    <div class="drawer-body">
+      <div id="drawerMeta" class="muted small"></div>
+      <div class="console tall" id="drawerConsole"></div>
+    </div>
+  </aside>
+
+  <!-- 确认弹窗 -->
+  <div id="modalMask" class="modal-mask hidden">
+    <div class="modal">
+      <h3 id="modalTitle">确认操作</h3>
+      <p id="modalBody"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="modalCancel">取消</button>
+        <button type="button" class="btn btn-danger" id="modalOk">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 日志历史检索大查看器 -->
+  <div id="logViewerMask" class="modal-mask hidden">
+    <div class="modal logviewer">
+      <div class="logviewer-head">
+        <div>
+          <h3 id="logViewerTitle">历史日志</h3>
+          <p class="muted small" id="logViewerSub"></p>
+        </div>
+        <button class="btn btn-sm" id="logViewerClose" type="button">✕</button>
+      </div>
+      <div class="logviewer-toolbar" id="logViewerToolbar">
+        <div class="lv-ranges" id="lvRangeSeg">
+          <button class="btn btn-sm lv-range active" data-range="all" type="button">全部</button>
+          <button class="btn btn-sm lv-range" data-range="5m" type="button">最近5分</button>
+          <button class="btn btn-sm lv-range" data-range="30m" type="button">最近30分</button>
+          <button class="btn btn-sm lv-range" data-range="1h" type="button">最近1时</button>
+          <button class="btn btn-sm lv-range" data-range="today" type="button">今天</button>
+        </div>
+        <div class="lv-custom">
+          <input type="datetime-local" id="lvStart" step="1" aria-label="开始时间">
+          <span class="muted">至</span>
+          <input type="datetime-local" id="lvEnd" step="1" aria-label="结束时间">
+          <button class="btn btn-sm" id="lvApplyRange" type="button">应用区间</button>
+        </div>
+        <input type="search" class="lv-search" id="lvKw" aria-label="日志检索关键字"
+               placeholder="搜索关键字（回车，检索全部日志）">
+        <button class="btn btn-sm btn-primary" id="lvQuery" type="button">搜索</button>
+        <span class="muted small" id="logViewerCount"></span>
+      </div>
+      <div id="logViewerBody"><span class="empty-tip">加载中…</span></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/assets/app.js?v=20261221-06"></script>
+</body>
+</html>

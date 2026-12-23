@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "console": {"bind": "127.0.0.1", "port": 18080, "history": 50,
+              "title": "vmctl 容器运维控制台（minimal-docker 示例）"},
+  "providers": {
+    "docker-host": {
+      "type": "docker", "auth": "key", "host": "192.0.2.50",
+      "user": "root", "port": 22
+    }
+  },
+  "groups": {
+    "app": ["web", "cache"]
+  },
+  "resources": {
+    "web":   {"kind": "container", "provider": "docker-host", "groups": ["app"], "address": "192.0.2.50:80",   "ip": "192.0.2.50", "container": "demo-web",
+              "compose_dir": "/opt/demo-stack", "compose_project": "demo"},
+    "cache": {"kind": "container", "provider": "docker-host", "groups": ["app"], "address": "192.0.2.50:6379", "ip": "192.0.2.50", "container": "demo-redis",
+              "compose_dir": "/opt/demo-stack", "compose_project": "demo"}
+  },
+  "actions": {
+    "restart": {"label": "重启容器", "readonly": false, "kinds": ["container"],
+                "params": [
+                  {"type": "select", "source": "static", "name": "timeout", "label": "停止超时（秒）",
+                   "options": ["10", "30", "60"], "default": "10"}
+                ],
+                "run": {"args": ["docker", "restart", "-t", "{{params.timeout}}", "{{container}}"]}},
+    "ps":      {"label": "查看容器", "readonly": true,  "kinds": ["container"],
+                "run": {"args": ["docker", "ps", "--filter", "name={{container}}"]}}
+  },
+  "workflows": {
+    "recreate-app": {
+      "label": "重建 app 组",
+      "steps": [
+        {"action": "restart", "target_type": "group", "target": "app", "only_kinds": ["container"]}
+      ]
+    }
+  },
+  "log_sources": {
+    "defaults": {"tail_lines": 100},
+    "sources": {
+      "stdout": {"type": "docker", "target": "{{container}}", "label": "容器标准输出（原始不改写）"}
+    },
+    "views": {
+      "app": {"label": "app 容器日志", "targets": [
+        {"groups": ["app"], "sources": ["stdout"]}
+      ]}
+    }
+  }
+}
